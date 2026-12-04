@@ -1036,21 +1036,34 @@ iPadの「ファイル」アプリのプレビューなどでは、プログラ�
       },fail);
     }
     document.getElementById("libSortAI").onclick=sortAI;
+    function growEntries(n){
+      var ents=doc.querySelectorAll(".blk.entry"),last=ents.length?ents[ents.length-1]:null,i;
+      if(!last){var rows=[];for(i=0;i<n;i++)rows.push([""]);ibInsertSection(sectionHTML("",rows))}
+      else{var sid=last.getAttribute("data-sid"),h="";for(i=0;i<n;i++)h+=entryBlock(sid,"");lastOfSid(sid).insertAdjacentHTML("afterend",h)}
+      paginate();save();
+    }
     function toggle(x){if(usedIds()[x.id])return;var i=sel.indexOf(x.id);if(i>=0)sel.splice(i,1);else sel.push(x.id);render()}
     document.getElementById("libMulti").onclick=function(){multi=!multi;if(!multi)sel=[];render()};
     document.getElementById("libSelClr").onclick=function(){multi=false;sel=[];render()};
     document.getElementById("libPlace").onclick=function(){
       if(placing||!sel.length)return;
-      var u=usedIds(),slots=[],all=doc.querySelectorAll(".photo");
-      if(mode==="pick"&&target&&document.body.contains(target)&&!target.classList.contains("has"))slots.push(target);
-      for(var i=0;i<all.length;i++){if(!all[i].classList.contains("has")&&slots.indexOf(all[i])<0)slots.push(all[i])}
-      if(!slots.length){alert("空いている診断欄がありません。先に「＋診断箇所を追加」などで欄を増やしてください。");return}
+      var u=usedIds(),slots=[];
+      function collect(){
+        var all=doc.querySelectorAll(".photo");slots=[];
+        if(mode==="pick"&&target&&document.body.contains(target)&&!target.classList.contains("has"))slots.push(target);
+        for(var i=0;i<all.length;i++){if(!all[i].classList.contains("has")&&slots.indexOf(all[i])<0)slots.push(all[i])}
+      }
+      collect();
       var list=sel.map(function(id){return LIB.filter(function(x){return x.id===id})[0]}).filter(function(x){return x&&!u[x.id]});
+      /* 空き欄が足りないときは、足りない枚数だけ診断欄を自動で増やす */
+      var need=list.length-slots.length,grown=0;
+      if(need>0){growEntries(need);collect();grown=Math.max(0,slots.length-(list.length-need))}
+      if(!slots.length){alert("空いている診断欄がありません。");return}
       var n=Math.min(list.length,slots.length),k=0,fail=0;placing=true;
       (function next(){
         if(k>=n){
           placing=false;var left=list.length-n;sel=sel.filter(function(id){return !usedIds()[id]});
-          if(!left&&!fail){close();return}
+          if(!left&&!fail){close();var ss=document.getElementById("saveState");if(ss&&need>0)ss.textContent="診断欄を"+need+"つ増やして、写真を"+n+"枚入れました";return}
           render();badge();prog.textContent=n-fail+"枚入れました。"+(left?"空き欄が足りず、"+left+"枚は選んだまま残してあります（欄を増やしてから、もう一度「空き欄に入れる」を押してください）。":"")+(fail?"（読み出せなかった写真"+fail+"枚）":"");
           return;
         }
