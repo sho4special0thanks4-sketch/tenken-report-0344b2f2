@@ -1036,11 +1036,23 @@ iPadの「ファイル」アプリのプレビューなどでは、プログラ�
       },fail);
     }
     document.getElementById("libSortAI").onclick=sortAI;
-    function growEntries(n,sidWant){
-      var ents=doc.querySelectorAll(".blk.entry"),last=ents.length?ents[ents.length-1]:null,i;
+    /* 増やした診断欄には、元にした診断欄（診断欄の「ライブラリ」から選んだ欄。無ければその見出しの最後の欄）の診断項目・診断結果・所見をコピーする */
+    function growEntries(n,sidWant,srcEnt){
+      var ents=[].slice.call(doc.querySelectorAll(".blk.entry")),last=ents.length?ents[ents.length-1]:null,i;
       var sid=(sidWant&&lastOfSid(sidWant))?sidWant:(last?last.getAttribute("data-sid"):null);
       if(!sid){var rows=[];for(i=0;i<n;i++)rows.push([""]);ibInsertSection(sectionHTML("",rows))}
-      else{var h="";for(i=0;i<n;i++)h+=entryBlock(sid,"");lastOfSid(sid).insertAdjacentHTML("afterend",h)}
+      else{
+        var h="";for(i=0;i<n;i++)h+=entryBlock(sid,"");
+        var src=srcEnt&&srcEnt.getAttribute("data-sid")===sid?srcEnt:null;
+        if(!src)ents.forEach(function(e){if(e.getAttribute("data-sid")===sid)src=e});
+        var tmp=document.createElement("div");tmp.innerHTML=h;
+        if(src){
+          var sc=src.querySelectorAll(".dg [contenteditable]");
+          [].slice.call(tmp.children).forEach(function(b){var dc=b.querySelectorAll(".dg [contenteditable]");for(var j=0;j<dc.length&&j<sc.length;j++)dc[j].innerHTML=sc[j].innerHTML});
+        }
+        var ref=lastOfSid(sid);
+        while(tmp.firstChild){ref.parentNode.insertBefore(tmp.firstChild,ref.nextSibling);ref=ref.nextSibling}
+      }
       paginate();save();
     }
     function toggle(x){if(usedIds()[x.id])return;var i=sel.indexOf(x.id);if(i>=0)sel.splice(i,1);else sel.push(x.id);render()}
@@ -1067,7 +1079,7 @@ iPadの「ファイル」アプリのプレビューなどでは、プログラ�
       var list=sel.map(function(id){return LIB.filter(function(x){return x.id===id})[0]}).filter(function(x){return x&&!u[x.id]});
       /* 空き欄が足りないときは、足りない枚数だけ診断欄を自動で増やす */
       var need=list.length-slots.length,grown=0;
-      if(need>0){growEntries(need,growSid);collect();grown=Math.max(0,slots.length-(list.length-need))}
+      if(need>0){growEntries(need,growSid,(mode==="pick"&&target&&document.body.contains(target))?target.closest(".blk.entry"):null);collect();grown=Math.max(0,slots.length-(list.length-need))}
       if(!slots.length){alert("空いている診断欄がありません。");return}
       var n=Math.min(list.length,slots.length),k=0,fail=0;placing=true;
       (function next(){
