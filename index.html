@@ -194,6 +194,14 @@ html{-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
 #libGrid .lt .ln{position:absolute;left:4px;top:4px;background:rgba(0,0,0,.6);color:#fff;font-size:11px;border-radius:4px;padding:1px 5px}
 #libGrid .lt.used{opacity:.3;cursor:not-allowed}
 #libGrid .lt .lu{position:absolute;left:0;right:0;bottom:0;background:rgba(0,0,0,.75);color:#fff;font-size:12px;padding:3px 0}
+#libSel{position:sticky;top:-3vh;z-index:5;background:#fff3cd;border:1px solid #e0b84a;border-radius:8px;padding:8px 10px;margin-bottom:8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px}
+#libSel[hidden]{display:none}
+#libOv button.mu{background:#b35a00}
+#libOv button.mu.on{background:#7a3a00;outline:3px solid #ffd27a}
+#libGrid .lt.sel{outline:4px solid #e08a00;outline-offset:-4px}
+#libGrid .lt .ls{position:absolute;right:4px;top:4px;background:#e08a00;color:#fff;font-weight:bold;font-size:15px;border-radius:50%;min-width:26px;height:26px;line-height:26px;text-align:center}
+#libGrid .lg{grid-column:1/-1;font-size:13px;font-weight:bold;color:#4a5a9a;border-bottom:2px solid #4a5a9a;padding:6px 2px 2px;margin-top:6px}
+#libOv button.so{background:#2f6f8f}
 #libOv .lempty{padding:18px 4px;color:#555;grid-column:1/-1}
 </style>
 </head>
@@ -848,10 +856,10 @@ iPadの「ファイル」アプリのプレビューなどでは、プログラ�
   /* ====== 写真ライブラリ：先に何枚も取り込み、使った写真は選べなくなる（重複防止）
      写真本体は1枚ずつ別々にIndexedDBへ保存し、画面には小さな画像だけ持つ（200枚でも軽く動かすため） ====== */
   (function(){
-    var LK=KEY+".lib",PK=KEY+".libp.",LIB=[],mode=null,target=null,importing=false,placing=false;
+    var LK=KEY+".lib",PK=KEY+".libp.",LIB=[],mode=null,target=null,importing=false,placing=false,multi=false,sel=[],seq=0,sorting=false,undoSnap=null;
     function usedIds(){var u={};doc.querySelectorAll("img[data-lib]").forEach(function(i){if(i.getAttribute("src"))u[i.getAttribute("data-lib")]=1});return u}
     function persist(cb){
-      idbPut(LK,JSON.stringify(LIB.map(function(x){return {id:x.id,k:x.k,th:x.th,sz:x.sz||0}})),function(ok){
+      idbPut(LK,JSON.stringify(LIB.map(function(x){return {id:x.id,k:x.k,th:x.th,sz:x.sz||0,t:x.t||0,o:x.o||0,g:x.g||0}})),function(ok){
         if(!ok){var s=document.getElementById("saveState");if(s)s.textContent="ライブラリを端末に保存できません（空き容量が足りません）"}
         cb&&cb(ok);
       });
@@ -864,11 +872,11 @@ iPadの「ファイル」アプリのプレビューなどでは、プログラ�
     var ov=document.createElement("div");ov.id="libOv";ov.className="no-print";ov.hidden=true;
     ov.innerHTML='<div class="lbox"><div class="lhead"><b id="libTitle">写真ライブラリ</b><button type="button" id="libClose">閉じる</button></div>'+
       '<div class="lnote" id="libNote"></div><div class="luse" id="libUse"></div>'+
-      '<div class="lact"><button type="button" id="libAdd">📥 写真を取り込む（まとめて選べます）</button><button type="button" id="libPack" class="pk">📦 写真パックから取り込む</button><button type="button" id="libClear" class="lsub">未使用の写真をすべて外す</button></div>'+
-      '<input type="file" id="libFile" accept="image/*" multiple hidden><input type="file" id="libPackFile" accept=".html,.htm,text/html" multiple hidden><div id="libProg"></div><div id="libGrid"></div></div>';
+      '<div class="lact"><button type="button" id="libSortT" class="so">🕒 撮影順に並べる</button><button type="button" id="libSortAI" class="so">🧹 似た写真をまとめる（AI）</button><button type="button" id="libSortUndo" class="lsub" hidden>↩ 並べ替え前に戻す</button><button type="button" id="libMulti" class="mu">☑ まとめて選ぶ</button><button type="button" id="libAdd">📥 写真を取り込む（まとめて選べます）</button><button type="button" id="libPack" class="pk">📦 写真パックから取り込む</button><button type="button" id="libClear" class="lsub">未使用の写真をすべて外す</button></div>'+
+      '<input type="file" id="libFile" accept="image/*" multiple hidden><input type="file" id="libPackFile" accept=".html,.htm,text/html" multiple hidden><div id="libSel" hidden><span id="libSelN"></span><button type="button" id="libPlace" class="pk">選んだ写真を空き欄に入れる</button><button type="button" id="libSelClr" class="lsub">選択をやめる</button></div><div id="libProg"></div><div id="libGrid"></div></div>';
     document.body.appendChild(ov);
     var fileIn=document.getElementById("libFile"),grid=document.getElementById("libGrid"),prog=document.getElementById("libProg"),note=document.getElementById("libNote");
-    function close(){ov.hidden=true;mode=null;target=null;badge()}
+    function close(){ov.hidden=true;mode=null;target=null;multi=false;sel=[];badge()}
     document.getElementById("libClose").onclick=close;
     ov.addEventListener("click",function(e){if(e.target===ov)close()});
     document.getElementById("libAdd").onclick=function(){if(!importing)fileIn.click()};
@@ -889,13 +897,22 @@ iPadの「ファイル」アプリのプレビューなどでは、プログラ�
     function render(){
       var c=counts(),u=usedIds();usage();
       document.getElementById("libTitle").textContent=mode==="pick"?"この欄に入れる写真を選ぶ":"写真ライブラリ";
-      note.textContent=(mode==="pick"?"使う写真をタップすると、この欄に入ります。":"写真をタップすると、いちばん上の空いている診断欄に入ります"+(document.querySelector("#cover .photo")?"（表紙の外観写真は、その欄の「📚 ライブラリ」から選びます）":"")+"。")+"　全"+c.all+"枚（使用済み"+c.used+"・残り"+c.left+"）。使った写真は薄くなり、選べません（欄から外すと、また選べます）。";
+      note.textContent=(mode==="pick"?"使う写真をタップすると、この欄に入ります（何枚も入れるときは「まとめて選ぶ」）。":"写真をタップすると、いちばん上の空いている診断欄に入ります（何枚も入れるときは「まとめて選ぶ」で順にタップ→「空き欄に入れる」）"+(document.querySelector("#cover .photo")?"（表紙の外観写真は、その欄の「📚 ライブラリ」から選びます）":"")+"。")+"　全"+c.all+"枚（使用済み"+c.used+"・残り"+c.left+"）。使った写真は薄くなり、選べません（欄から外すと、また選べます）。";
       if(!LIB.length){grid.innerHTML='<div class="lempty">まだ写真がありません。「写真を取り込む」で、iPadの写真からまとめて選んでください。</div>';return}
+      sel=sel.filter(function(id){return !u[id]&&LIB.some(function(x){return x.id===id})});
+      var mb=document.getElementById('libMulti');mb.classList.toggle('on',multi);mb.textContent=multi?'☑ まとめて選ぶ（入）':'☑ まとめて選ぶ';
+      var sb=document.getElementById('libSel');sb.hidden=!multi;
+      if(multi){document.getElementById('libSelN').textContent=sel.length?('選んだ写真：'+sel.length+'枚（押した順に、空いている欄へ入ります）'):'入れたい写真を順番にタップしてください（もう一度タップで解除）';document.getElementById('libPlace').disabled=!sel.length;document.getElementById('libPlace').textContent=sel.length?('選んだ'+sel.length+'枚を空き欄に入れる'):'選んだ写真を空き欄に入れる'}
       var fr=document.createDocumentFragment();
+      var anyG=LIB.some(function(x){return x.g}),gc={};LIB.forEach(function(x){gc[x.g||0]=(gc[x.g||0]||0)+1});
+      document.getElementById('libSortUndo').hidden=!undoSnap;
       LIB.forEach(function(x,i){
+        if(anyG&&(i===0||(x.g||0)!==(LIB[i-1].g||0))){var hd=document.createElement('div');hd.className='lg';var gg=x.g||0;
+          hd.textContent=(gg>0?'グループ'+gg+'（'+gc[gg]+'枚）':gg<0?'どれとも似ていない写真（'+gc[gg]+'枚）':'未整理（取り込んだまま・'+gc[gg]+'枚）');fr.appendChild(hd)}
         var b=document.createElement("button");b.type="button";b.className="lt"+(u[x.id]?" used":"");b.disabled=!!u[x.id];
         b.innerHTML='<img alt="" src="'+x.th+'"><span class="ln">'+(i+1)+'</span>'+(u[x.id]?'<span class="lu">使用済み</span>':"");
-        b.onclick=function(){choose(x)};fr.appendChild(b);
+        var si=sel.indexOf(x.id);if(si>=0){b.classList.add('sel');b.innerHTML+='<span class="ls">'+(si+1)+'</span>'}
+        b.onclick=function(){multi?toggle(x):choose(x)};fr.appendChild(b);
       });
       grid.innerHTML="";grid.appendChild(fr);
     }
@@ -921,11 +938,167 @@ iPadの「ファイル」アプリのプレビューなどでは、プログラ�
         place(slot,x,src);render();badge();
       });
     }
-    function open(m,t){mode=m;target=t||null;ov.hidden=false;prog.textContent="";render()}
+    /* ====== 並べ替え：①撮影順 ②似た写真をまとめる(iPad内の画像AI・外部に写真は送らない) ====== */
+    function snap(){undoSnap=LIB.map(function(x){return {id:x.id,g:x.g||0}})}
+    function byTime(a,b){var ta=a.t>0?a.t:Infinity,tb=b.t>0?b.t:Infinity;return ta!==tb?(ta<tb?-1:1):((a.o||0)-(b.o||0))}
+    function sortTime(){
+      if(sorting||importing||!LIB.length)return;snap();
+      LIB.sort(byTime);LIB.forEach(function(x){x.g=0});
+      var n=LIB.filter(function(x){return x.t>0}).length;
+      persist();render();badge();prog.textContent="撮影した順に並べました（撮影時刻が分かる写真 "+n+" / "+LIB.length+"枚）。";
+    }
+    document.getElementById("libSortT").onclick=sortTime;
+    document.getElementById("libSortUndo").onclick=function(){
+      if(!undoSnap||sorting)return;var m={};LIB.forEach(function(x){m[x.id]=x});
+      var back=[];undoSnap.forEach(function(r){if(m[r.id]){m[r.id].g=r.g;back.push(m[r.id]);delete m[r.id]}});
+      LIB.forEach(function(x){if(m[x.id])back.push(x)});LIB=back;undoSnap=null;persist();render();badge();prog.textContent="並べ替え前の順に戻しました。";
+    };
+    function loadScript(u,cb,er){var s=document.createElement('script');s.src=u;s.onload=cb;s.onerror=er;document.head.appendChild(s)}
+    var aiModel=null;
+    function loadAI(cb,er){
+      if(aiModel){cb(aiModel);return}
+      function withLib(){
+        function done(m){aiModel=m;cb(m)}
+        function fromNet(){
+          prog.textContent="AIの部品を読み込み中…（初回だけ。数十秒かかります）";
+          window.mobilenet.load({version:2,alpha:0.5}).then(function(m){
+            try{m.model.save('indexeddb://ft-mnet').catch(function(){})}catch(e){}
+            done(m);
+          }).catch(er);
+        }
+        window.mobilenet.load({version:2,alpha:0.5,modelUrl:'indexeddb://ft-mnet'}).then(done).catch(fromNet);
+      }
+      if(window.mobilenet&&window.tf){withLib();return}
+      prog.textContent="AIの部品を読み込み中…（初回だけ。ネット接続が必要です）";
+      loadScript('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js',function(){
+        loadScript('https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.1/dist/mobilenet.min.js',withLib,er);
+      },er);
+    }
+    function embOf(m,x,cb){
+      idbGet(PK+x.id+'.e',function(s){
+        if(s){try{var a=JSON.parse(s);if(a&&a.length===1280){cb(Float32Array.from(a));return}}catch(e){}}
+        var im=new Image();
+        im.onload=function(){
+          var c=document.createElement('canvas');c.width=c.height=224;c.getContext('2d').drawImage(im,0,0,224,224);
+          var t=m.infer(c,true);
+          t.data().then(function(d){
+            t.dispose();var q=0;for(var i=0;i<d.length;i++)q+=d[i]*d[i];q=Math.sqrt(q)||1;
+            var e=new Float32Array(d.length);for(var j=0;j<d.length;j++)e[j]=d[j]/q;
+            idbPut(PK+x.id+'.e',JSON.stringify(Array.prototype.map.call(e,function(v){return Math.round(v*1000)/1000})),function(){cb(e)});
+          });
+        };
+        im.onerror=function(){cb(null)};im.src=x.th;
+      });
+    }
+    /* 平均リンクの階層クラスタリング：類似度（平均を引いたコサイン）＋撮影時刻が近ければ加点 */
+    function groupBy(es,ts,thr){
+      var n=es.length,D=es[0].length,mu=new Float32Array(D),i,j,d;
+      for(i=0;i<n;i++)for(d=0;d<D;d++)mu[d]+=es[i][d]/n;
+      var vs=es.map(function(e){var v=new Float32Array(D),q=0;for(d=0;d<D;d++){v[d]=e[d]-mu[d];q+=v[d]*v[d]}q=Math.sqrt(q)||1;for(d=0;d<D;d++)v[d]/=q;return v});
+      var S=[];for(i=0;i<n;i++){S[i]=new Float32Array(n)}
+      for(i=0;i<n;i++)for(j=i+1;j<n;j++){var s=0;for(d=0;d<D;d++)s+=vs[i][d]*vs[j][d];
+        if(ts[i]>0&&ts[j]>0&&Math.abs(ts[i]-ts[j])<90000)s+=0.08;S[i][j]=S[j][i]=s}
+      var cl=[];for(i=0;i<n;i++)cl.push([i]);
+      for(;;){
+        var best=-9,bi=-1,bj=-1;
+        for(i=0;i<cl.length;i++)for(j=i+1;j<cl.length;j++){var sm=0;for(var a=0;a<cl[i].length;a++)for(var b=0;b<cl[j].length;b++)sm+=S[cl[i][a]][cl[j][b]];sm/=cl[i].length*cl[j].length;if(sm>best){best=sm;bi=i;bj=j}}
+        if(best<thr)break;cl[bi]=cl[bi].concat(cl[bj]);cl.splice(bj,1);
+      }
+      return cl;
+    }
+    window.ftGroupBy=groupBy;
+    function sortAI(){
+      if(sorting||importing||!LIB.length)return;
+      if(LIB.length<3){prog.textContent="写真が少ないため、そのままにしました。";return}
+      sorting=true;snap();
+      function fail(e){sorting=false;undoSnap=null;prog.textContent="AIの読み込みに失敗しました。ネットにつながっているときに、もう一度押してください。（撮影順の並べ替えは、ネット無しでも使えます）";render()}
+      loadAI(function(m){
+        var es=[],i=0,list=LIB.slice();
+        (function next(){
+          if(i>=list.length){finish();return}
+          prog.textContent="写真を見比べています… "+(i+1)+" / "+list.length;
+          embOf(m,list[i],function(e){es.push(e);i++;setTimeout(next,0)});
+        })();
+        function finish(){
+          var ok=[],oe=[];list.forEach(function(x,k){if(es[k]){ok.push(x);oe.push(es[k])}});
+          if(ok.length<3){sorting=false;prog.textContent="写真を読み取れませんでした。";return}
+          var cl=groupBy(oe,ok.map(function(x){return x.t||0}),0.05);
+          var multi=[],single=[];cl.forEach(function(c){var mem=c.map(function(k){return ok[k]}).sort(byTime);(mem.length>1?multi:single).push(mem)});
+          multi.sort(function(a,b){return byTime(a[0],b[0])});
+          var out=[],g=0;
+          multi.forEach(function(mem){g++;mem.forEach(function(x){x.g=g;out.push(x)})});
+          var lone=[];single.forEach(function(mem){lone.push(mem[0])});lone.sort(byTime);
+          lone.forEach(function(x){x.g=-1;out.push(x)});
+          list.forEach(function(x){if(out.indexOf(x)<0){x.g=0;out.push(x)}});
+          LIB=out;sorting=false;persist();render();badge();
+          prog.textContent="似た写真を "+g+"グループにまとめました（単独の写真 "+lone.length+"枚）。おおよその目安です。違うときは「並べ替え前に戻す」で戻せます。";
+        }
+      },fail);
+    }
+    document.getElementById("libSortAI").onclick=sortAI;
+    function toggle(x){if(usedIds()[x.id])return;var i=sel.indexOf(x.id);if(i>=0)sel.splice(i,1);else sel.push(x.id);render()}
+    document.getElementById("libMulti").onclick=function(){multi=!multi;if(!multi)sel=[];render()};
+    document.getElementById("libSelClr").onclick=function(){multi=false;sel=[];render()};
+    document.getElementById("libPlace").onclick=function(){
+      if(placing||!sel.length)return;
+      var u=usedIds(),slots=[],all=doc.querySelectorAll(".photo");
+      if(mode==="pick"&&target&&document.body.contains(target)&&!target.classList.contains("has"))slots.push(target);
+      for(var i=0;i<all.length;i++){if(!all[i].classList.contains("has")&&slots.indexOf(all[i])<0)slots.push(all[i])}
+      if(!slots.length){alert("空いている診断欄がありません。先に「＋診断箇所を追加」などで欄を増やしてください。");return}
+      var list=sel.map(function(id){return LIB.filter(function(x){return x.id===id})[0]}).filter(function(x){return x&&!u[x.id]});
+      var n=Math.min(list.length,slots.length),k=0,fail=0;placing=true;
+      (function next(){
+        if(k>=n){
+          placing=false;var left=list.length-n;sel=sel.filter(function(id){return !usedIds()[id]});
+          if(!left&&!fail){close();return}
+          render();badge();prog.textContent=n-fail+"枚入れました。"+(left?"空き欄が足りず、"+left+"枚は選んだまま残してあります（欄を増やしてから、もう一度「空き欄に入れる」を押してください）。":"")+(fail?"（読み出せなかった写真"+fail+"枚）":"");
+          return;
+        }
+        var x=list[k],slot=slots[k];k++;prog.textContent="入れています… "+k+" / "+n;
+        idbGet(PK+x.id,function(src){
+          if(!src)fail++;else if(!usedIds()[x.id])place(slot,x,src);
+          setTimeout(next,0);
+        });
+      })();
+    };
+    function open(m,t){mode=m;target=t||null;multi=false;sel=[];ov.hidden=false;prog.textContent="";render()}
     btn.onclick=function(){open("manage")};
 
     /* --- 取り込み：1300px・画質0.8に縮小（写真欄と同じ）＋一覧用の小さな画像。1枚ずつ別々に保存 --- */
-    function shrink(file,done){
+    /* 撮影日時：JPEGのEXIF(DateTimeOriginal)を読む。無ければファイルの更新日時 */
+    function readTime(f,cb){
+      var fb=f.lastModified||0;
+      if(!/jpe?g/i.test((f.type||"")+" "+(f.name||""))||!f.slice||!f.slice(0,1).arrayBuffer){cb(fb);return}
+      f.slice(0,262144).arrayBuffer().then(function(buf){
+        var t=0;try{t=exifTime(buf)}catch(e){}
+        cb(t||fb);
+      }).catch(function(){cb(fb)});
+    }
+    function exifTime(buf){
+      var v=new DataView(buf),n=v.byteLength;if(n<4||v.getUint16(0)!==0xFFD8)return 0;
+      var off=2;
+      while(off+4<n){
+        var mk=v.getUint16(off);if((mk&0xFF00)!==0xFF00||mk===0xFFDA)return 0;
+        var sz=v.getUint16(off+2);
+        if(mk===0xFFE1&&v.getUint32(off+4)===0x45786966){
+          var tf=off+10,le=v.getUint16(tf)===0x4949;
+          var u16=function(o){return v.getUint16(o,le)},u32=function(o){return v.getUint32(o,le)};
+          var ifd=tf+u32(tf+4),cnt=u16(ifd),exif=0,dt=0;
+          for(var i=0;i<cnt;i++){var e=ifd+2+i*12;if(u16(e)===0x8769)exif=tf+u32(e+8);else if(u16(e)===0x0132)dt=tf+u32(e+8)}
+          var best=0;
+          if(exif){var c2=u16(exif);for(var j=0;j<c2;j++){var e2=exif+2+j*12,tg=u16(e2);if(tg===0x9003||tg===0x9004){best=tf+u32(e2+8);if(tg===0x9003)break}}}
+          var at=best||dt;if(!at)return 0;
+          var str="";for(var k=0;k<19;k++)str+=String.fromCharCode(v.getUint8(at+k));
+          var m=/^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/.exec(str);if(!m)return 0;
+          return new Date(+m[1],+m[2]-1,+m[3],+m[4],+m[5],+m[6]).getTime()||0;
+        }
+        off+=2+sz;
+      }
+      return 0;
+    }
+    window.ftReadTime=readTime;
+    function shrink(file,done){readTime(file,function(tm){shrink0(file,function(o){if(o)o.t=tm;done(o)})})}
+    function shrink0(file,done){
       var url=URL.createObjectURL(file),im=new Image();
       im.onload=function(){
         function mk(max,q){var r=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=Math.max(1,Math.round(im.width*r));c.height=Math.max(1,Math.round(im.height*r));c.getContext("2d").drawImage(im,0,0,c.width,c.height);return c.toDataURL("image/jpeg",q)}
@@ -951,7 +1124,7 @@ iPadの「ファイル」アプリのプレビューなどでは、プログラ�
           if(!o){bad++;setTimeout(next,0);return}
           var id=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
           idbPut(PK+id,o.src,function(ok){
-            if(ok){LIB.push({id:id,k:key,th:o.th,sz:o.src.length});added++;if(added%20===0)persist()}else bad++;
+            if(ok){LIB.push({id:id,k:key,th:o.th,sz:o.src.length,t:o.t||0,o:++seq,g:0});added++;if(added%20===0)persist()}else bad++;
             setTimeout(next,0);
           });
         });
@@ -993,7 +1166,7 @@ iPadの「ファイル」アプリのプレビューなどでは、プログラ�
               if(!th){bad++;setTimeout(nextPhoto,0);return}
               var id=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
               idbPut(PK+id,p.d,function(ok){
-                if(ok){LIB.push({id:id,k:key,th:th,sz:p.d.length});added++;if(added%20===0)persist()}else bad++;
+                if(ok){LIB.push({id:id,k:key,th:th,sz:p.d.length,t:+p.t||0,o:++seq,g:0});added++;if(added%20===0)persist()}else bad++;
                 setTimeout(nextPhoto,0);
               });
             });
@@ -1004,7 +1177,7 @@ iPadの「ファイル」アプリのプレビューなどでは、プログラ�
       }
       nextFile();
     });
-    function drop(list){list.forEach(function(x){idbDel(PK+x.id)})}
+    function drop(list){list.forEach(function(x){idbDel(PK+x.id);idbDel(PK+x.id+'.e')})}
     document.getElementById("libClear").onclick=function(){
       var u=usedIds(),gone=LIB.filter(function(x){return !u[x.id]});
       if(!gone.length){alert("未使用の写真はありません。");return}
@@ -1048,7 +1221,7 @@ iPadの「ファイル」アプリのプレビューなどでは、プログラ�
     idbGet(LK,function(s){
       var a=[];try{a=JSON.parse(s||"[]")}catch(e){a=[]}
       var old=a.filter(function(x){return x.src});
-      LIB=a.map(function(x){return {id:x.id,k:x.k,th:x.th,sz:x.sz||(x.src?x.src.length:0)}});badge();
+      LIB=a.map(function(x,i){return {id:x.id,k:x.k,th:x.th,sz:x.sz||(x.src?x.src.length:0),t:x.t||0,o:x.o||(i+1),g:x.g||0}});LIB.forEach(function(x){if(x.o>seq)seq=x.o});badge();
       if(old.length){var n=0;old.forEach(function(x){idbPut(PK+x.id,x.src,function(){if(++n===old.length)persist()})})}
     });
     /* 大きな保存データを後から復元したときも、すぐ「残り◯枚」を合わせる */
