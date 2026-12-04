@@ -1115,7 +1115,7 @@ iPadの「ファイル」アプリのプレビューなどでは、プログラ�
       (function next(){
         if(i>=files.length){
           importing=false;prog.textContent="取り込み完了：新しく"+added+"枚"+(dup?"（同じ写真"+dup+"枚は取り込まず）":"")+(bad?"・保存できなかった"+bad+"枚":"");
-          persist();render();badge();return;
+          var msg0=prog.textContent;persist();render();badge();if(added>0){sortTime();prog.textContent=msg0+"　→ 撮影した順に並べました。"}return;
         }
         var f=files[i++];prog.textContent="取り込み中… "+i+" / "+files.length;
         var key=f.name+"|"+f.size+"|"+f.lastModified;
