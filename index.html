@@ -1036,10 +1036,11 @@ iPadの「ファイル」アプリのプレビューなどでは、プログラ�
       },fail);
     }
     document.getElementById("libSortAI").onclick=sortAI;
-    function growEntries(n){
+    function growEntries(n,sidWant){
       var ents=doc.querySelectorAll(".blk.entry"),last=ents.length?ents[ents.length-1]:null,i;
-      if(!last){var rows=[];for(i=0;i<n;i++)rows.push([""]);ibInsertSection(sectionHTML("",rows))}
-      else{var sid=last.getAttribute("data-sid"),h="";for(i=0;i<n;i++)h+=entryBlock(sid,"");lastOfSid(sid).insertAdjacentHTML("afterend",h)}
+      var sid=(sidWant&&lastOfSid(sidWant))?sidWant:(last?last.getAttribute("data-sid"):null);
+      if(!sid){var rows=[];for(i=0;i<n;i++)rows.push([""]);ibInsertSection(sectionHTML("",rows))}
+      else{var h="";for(i=0;i<n;i++)h+=entryBlock(sid,"");lastOfSid(sid).insertAdjacentHTML("afterend",h)}
       paginate();save();
     }
     function toggle(x){if(usedIds()[x.id])return;var i=sel.indexOf(x.id);if(i>=0)sel.splice(i,1);else sel.push(x.id);render()}
@@ -1047,17 +1048,26 @@ iPadの「ファイル」アプリのプレビューなどでは、プログラ�
     document.getElementById("libSelClr").onclick=function(){multi=false;sel=[];render()};
     document.getElementById("libPlace").onclick=function(){
       if(placing||!sel.length)return;
-      var u=usedIds(),slots=[];
+      var u=usedIds(),slots=[],growSid=null;
+      function sidOf(p){var b=p&&p.closest&&p.closest(".blk.entry");return b?b.getAttribute("data-sid"):null}
       function collect(){
-        var all=doc.querySelectorAll(".photo");slots=[];
+        var all=[].slice.call(doc.querySelectorAll(".photo")),i;slots=[];growSid=null;
+        var tsid=(mode==="pick"&&target&&document.body.contains(target))?sidOf(target):null;
+        if(tsid){
+          /* 診断欄の「📚 ライブラリ」から選んだときは、その見出し(屋根なら屋根)の中だけに入れ、足りない分もその見出しの中に増やす */
+          if(!target.classList.contains("has"))slots.push(target);
+          for(i=0;i<all.length;i++){if(sidOf(all[i])===tsid&&!all[i].classList.contains("has")&&slots.indexOf(all[i])<0)slots.push(all[i])}
+          growSid=tsid;return;
+        }
         if(mode==="pick"&&target&&document.body.contains(target)&&!target.classList.contains("has"))slots.push(target);
-        for(var i=0;i<all.length;i++){if(!all[i].classList.contains("has")&&slots.indexOf(all[i])<0)slots.push(all[i])}
+        for(i=0;i<all.length;i++){if(!all[i].classList.contains("has")&&slots.indexOf(all[i])<0)slots.push(all[i])}
+        if(slots.length)growSid=sidOf(slots[slots.length-1]);
       }
       collect();
       var list=sel.map(function(id){return LIB.filter(function(x){return x.id===id})[0]}).filter(function(x){return x&&!u[x.id]});
       /* 空き欄が足りないときは、足りない枚数だけ診断欄を自動で増やす */
       var need=list.length-slots.length,grown=0;
-      if(need>0){growEntries(need);collect();grown=Math.max(0,slots.length-(list.length-need))}
+      if(need>0){growEntries(need,growSid);collect();grown=Math.max(0,slots.length-(list.length-need))}
       if(!slots.length){alert("空いている診断欄がありません。");return}
       var n=Math.min(list.length,slots.length),k=0,fail=0;placing=true;
       (function next(){
